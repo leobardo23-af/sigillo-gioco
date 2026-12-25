@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il Sigillo dei Quattro Regni</title>
+<style>
+body{margin:0;overflow:hidden;font-family:system-ui,sans-serif}
+#vr{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);font-size:1.3rem;padding:14px 28px;border:0;border-radius:12px}
+</style>
+</head>
+<body>
+<button id="vr">Entra in VR</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scena = new THREE.Scene();
+scena.background = new THREE.Color(0x87ceeb);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 1.6, 0);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scena.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.1));
+
+function forma(geo, colore, x, y, z, padre = scena) {
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: colore}));
+  m.position.set(x, y, z);
+  padre.add(m);
+  return m;
+}
+
+// prato
+forma(new THREE.CircleGeometry(30, 32), 0x4caf50, 0, 0, 0).rotation.x = -Math.PI/2;
+
+// mostro
+const mostro = new THREE.Group();
+scena.add(mostro);
+const corpo = forma(new THREE.SphereGeometry(0.4, 24, 16), 0x8e44ad, 0, 0, 0, mostro);
+forma(new THREE.SphereGeometry(0.07), 0xffffff, -0.14, 0.1, 0.37, mostro);
+forma(new THREE.SphereGeometry(0.07), 0xffffff, 0.14, 0.1, 0.37, mostro);
+
+let vita, attesa = 0;
+function nuovoMostro() {
+  vita = 3;
+  mostro.visible = true;
+  mostro.scale.setScalar(1);
+  mostro.position.set((Math.random() - 0.5) * 3, 0.9, -4);
+}
+nuovoMostro();
+
+// spada nella mano destra
+const spada = new THREE.Group();
+forma(new THREE.BoxGeometry(0.04, 0.015, 0.8), 0xdfe6e9, 0, 0, -0.5, spada);
+forma(new THREE.BoxGeometry(0.18, 0.03, 0.04), 0xf1c40f, 0, 0, -0.09, spada);
+const punta = new THREE.Object3D();
+punta.position.z = -0.8;
+spada.add(punta);
+
+for (let i = 0; i < 2; i++) {
+  const mano = renderer.xr.getController(i);
+  mano.addEventListener('connected', e => {
+    if (e.data.handedness === 'right') mano.add(spada);
+  });
+  scena.add(mano);
+}
+
+const orologio = new THREE.Clock();
+const ora = new THREE.Vector3(), prima = new THREE.Vector3(), meta = new THREE.Vector3();
+let pausaColpo = 0;
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(orologio.getDelta(), 0.05);
+  pausaColpo -= dt;
+
+  if (!mostro.visible) {
+    attesa -= dt;
+    if (attesa <= 0) nuovoMostro();
+  } else {
+    // si avvicina fino a un metro da te
+    camera.getWorldPosition(meta);
+    meta.y = 0.9;
+    const verso = meta.sub(mostro.position);
+    if (verso.length() > 1) mostro.position.addScaledVector(verso.normalize(), dt * 0.5);
+    mostro.lookAt(camera.position.x, 0.9, camera.position.z);
+
+    // colpo: la lama tocca il mostro mentre si muove veloce
+    if (spada.parent) {
+      spada.updateWorldMatrix(true, true);
+      punta.getWorldPosition(ora);
+      const velocita = ora.distanceTo(prima) / dt;
+      prima.copy(ora);
+      const centro = spada.localToWorld(new THREE.Vector3(0, 0, -0.5));
+      const tocca = Math.min(ora.distanceTo(mostro.position), centro.distanceTo(mostro.position)) < 0.45;
+      if (tocca && velocita > 1.5 && pausaColpo <= 0) {
+        vita--;
+        pausaColpo = 0.5;
+        mostro.scale.multiplyScalar(0.8);
+        mostro.position.z -= 0.6;
+        if (vita <= 0) { mostro.visible = false; attesa = 2; }
+      }
+    }
+    corpo.material.color.set(pausaColpo > 0.3 ? 0xff3333 : 0x8e44ad);
+  }
+  renderer.render(scena, camera);
+});
+
+const bottone = document.getElementById('vr');
+bottone.onclick = async () => {
+  try {
+    const sessione = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
+    renderer.xr.setSession(sessione);
+  } catch (e) {
+    bottone.textContent = 'Apri questa pagina sul visore';
+  }
+};
+</script>
+</body>
+</html>
