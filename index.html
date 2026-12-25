@@ -50,16 +50,55 @@ function nuovoMostro() {
 }
 nuovoMostro();
 
-// spada nella mano destra
+// spada e mano destra
 const spada = new THREE.Group();
-forma(new THREE.BoxGeometry(0.04, 0.015, 0.8), 0xdfe6e9, 0, 0, -0.5, spada);
-forma(new THREE.BoxGeometry(0.18, 0.03, 0.04), 0xf1c40f, 0, 0, -0.09, spada);
+
+// lama a punta, con scanalatura luminosa
+const profilo = new THREE.Shape();
+profilo.moveTo(0.1, -0.03);
+profilo.lineTo(0.72, -0.038);
+profilo.lineTo(0.9, 0);
+profilo.lineTo(0.72, 0.038);
+profilo.lineTo(0.1, 0.03);
+const lama = new THREE.ExtrudeGeometry(profilo, {depth: 0.008, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 1});
+lama.translate(0, 0, -0.004);
+lama.rotateY(Math.PI/2);
+forma(lama, 0xdfe6e9, 0, 0, 0, spada);
+forma(new THREE.BoxGeometry(0.018, 0.01, 0.56), 0x55ddff, 0, 0, -0.41, spada).material.emissive.set(0x1188aa);
+
+// elsa, guardia, pomolo e gemma
+forma(new THREE.CylinderGeometry(0.018, 0.018, 0.19, 12), 0x4a2c1a, 0, 0, 0.015, spada).rotation.x = Math.PI/2;
+forma(new THREE.BoxGeometry(0.04, 0.19, 0.028), 0xf1c40f, 0, 0, -0.09, spada);
+forma(new THREE.SphereGeometry(0.022, 12, 8), 0xf1c40f, 0, 0.1, -0.09, spada);
+forma(new THREE.SphereGeometry(0.022, 12, 8), 0xf1c40f, 0, -0.1, -0.09, spada);
+forma(new THREE.SphereGeometry(0.028, 12, 8), 0xf1c40f, 0, 0, 0.12, spada);
+forma(new THREE.SphereGeometry(0.017, 8, 6), 0xe74c3c, 0.022, 0, -0.09, spada);
+
+// mano: quattro dita chiuse sull'elsa, palmo, pollice, polso e manica
+const pelle = 0xe8b48f;
+for (let i = 0; i < 4; i++) {
+  forma(new THREE.TorusGeometry(0.029, 0.012, 8, 20, Math.PI*1.6), pelle, 0, 0, -0.052 + i*0.026, spada).rotation.z = 0.5;
+}
+forma(new THREE.SphereGeometry(0.042, 16, 12), pelle, 0.028, -0.008, -0.01, spada).scale.set(0.7, 1, 1.4);
+const pollice = forma(new THREE.CylinderGeometry(0.011, 0.015, 0.07, 10), pelle, 0.008, 0.033, -0.04, spada);
+pollice.rotation.x = -1.3;
+
+function arto(da, a, raggio, colore) {
+  const verso = a.clone().sub(da);
+  const m = forma(new THREE.CylinderGeometry(raggio, raggio*0.9, verso.length(), 12), colore, 0, 0, 0, spada);
+  m.position.copy(da).addScaledVector(verso, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), verso.normalize());
+}
+const polso = new THREE.Vector3(0.04, -0.03, 0.03), gomito = new THREE.Vector3(0.08, -0.13, 0.2);
+arto(polso, gomito, 0.03, pelle);
+arto(polso.clone().lerp(gomito, 0.45), gomito, 0.043, 0x2c3e8f);
+
 const punta = new THREE.Object3D();
-punta.position.z = -0.8;
+punta.position.z = -0.9;
 spada.add(punta);
 
 for (let i = 0; i < 2; i++) {
-  const mano = renderer.xr.getController(i);
+  const mano = renderer.xr.getControllerGrip(i);
   mano.addEventListener('connected', e => {
     if (e.data.handedness === 'right') mano.add(spada);
   });
@@ -91,7 +130,7 @@ renderer.setAnimationLoop(() => {
       punta.getWorldPosition(ora);
       const velocita = ora.distanceTo(prima) / dt;
       prima.copy(ora);
-      const centro = spada.localToWorld(new THREE.Vector3(0, 0, -0.5));
+      const centro = spada.localToWorld(new THREE.Vector3(0, 0, -0.55));
       const tocca = Math.min(ora.distanceTo(mostro.position), centro.distanceTo(mostro.position)) < 0.45;
       if (tocca && velocita > 1.5 && pausaColpo <= 0) {
         vita--;
