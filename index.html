@@ -74,24 +74,30 @@ forma(new THREE.SphereGeometry(0.022, 12, 8), 0xf1c40f, 0, -0.1, -0.09, spada);
 forma(new THREE.SphereGeometry(0.028, 12, 8), 0xf1c40f, 0, 0, 0.12, spada);
 forma(new THREE.SphereGeometry(0.017, 8, 6), 0xe74c3c, 0.022, 0, -0.09, spada);
 
-// mano: quattro dita chiuse sull'elsa, palmo, pollice, polso e manica
-const pelle = 0xe8b48f;
-for (let i = 0; i < 4; i++) {
-  forma(new THREE.TorusGeometry(0.029, 0.012, 8, 20, Math.PI*1.6), pelle, 0, 0, -0.052 + i*0.026, spada).rotation.z = 0.5;
+// mani con guanto: lato 1 = destra, -1 = sinistra
+function creaMano(lato) {
+  const g = new THREE.Group();
+  const guanto = 0x7a4a2a, bordo = 0x4a2c1a;
+  const V = (x, y, z) => new THREE.Vector3(x*lato, y, z);
+  function tubo(punti, r, colore) {
+    forma(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(punti), 16, r, 10), colore, 0, 0, 0, g);
+    for (const p of [punti[0], punti[punti.length-1]]) forma(new THREE.SphereGeometry(r, 10, 8), colore, p.x, p.y, p.z, g);
+  }
+  // quattro dita chiuse a pugno
+  for (let i = 0; i < 4; i++) {
+    const z = -0.038 + i*0.023;
+    tubo([V(0.03, 0.012, z), V(0.024, -0.024, z), V(-0.006, -0.032, z), V(-0.028, -0.008, z), V(-0.022, 0.018, z)], 0.0115, guanto);
+  }
+  tubo([V(0.03, 0.012, 0.035), V(0.022, 0.034, 0), V(0, 0.034, -0.03), V(-0.014, 0.027, -0.044)], 0.0125, guanto);
+  forma(new THREE.SphereGeometry(0.036, 16, 12), guanto, 0.026*lato, 0.002, 0.004, g).scale.set(0.7, 1, 1.45);
+  // polso, polsino e manica
+  tubo([V(0.028, -0.005, 0.03), V(0.042, -0.035, 0.075)], 0.028, guanto);
+  tubo([V(0.042, -0.035, 0.075), V(0.052, -0.058, 0.11)], 0.037, bordo);
+  tubo([V(0.052, -0.058, 0.11), V(0.085, -0.13, 0.23)], 0.033, 0x2c3e8f);
+  return g;
 }
-forma(new THREE.SphereGeometry(0.042, 16, 12), pelle, 0.028, -0.008, -0.01, spada).scale.set(0.7, 1, 1.4);
-const pollice = forma(new THREE.CylinderGeometry(0.011, 0.015, 0.07, 10), pelle, 0.008, 0.033, -0.04, spada);
-pollice.rotation.x = -1.3;
-
-function arto(da, a, raggio, colore) {
-  const verso = a.clone().sub(da);
-  const m = forma(new THREE.CylinderGeometry(raggio, raggio*0.9, verso.length(), 12), colore, 0, 0, 0, spada);
-  m.position.copy(da).addScaledVector(verso, 0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), verso.normalize());
-}
-const polso = new THREE.Vector3(0.04, -0.03, 0.03), gomito = new THREE.Vector3(0.08, -0.13, 0.2);
-arto(polso, gomito, 0.03, pelle);
-arto(polso.clone().lerp(gomito, 0.45), gomito, 0.043, 0x2c3e8f);
+const destra = creaMano(1), sinistra = creaMano(-1);
+spada.add(destra);
 
 const punta = new THREE.Object3D();
 punta.position.z = -0.9;
@@ -101,6 +107,7 @@ for (let i = 0; i < 2; i++) {
   const mano = renderer.xr.getControllerGrip(i);
   mano.addEventListener('connected', e => {
     if (e.data.handedness === 'right') mano.add(spada);
+    if (e.data.handedness === 'left') mano.add(sinistra);
   });
   scena.add(mano);
 }
