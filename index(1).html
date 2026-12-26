@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il Sigillo dei Quattro Regni</title>
+<style>
+body{margin:0;overflow:hidden;font-family:system-ui,sans-serif}
+#vr{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);font-size:1.3rem;padding:14px 28px;border:0;border-radius:12px}
+</style>
+</head>
+<body>
+<button id="vr">Entra in VR</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scena = new THREE.Scene();
+scena.background = new THREE.Color(0x87ceeb);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 1.6, 0);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scena.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.1));
+
+function forma(geo, colore, x, y, z, padre = scena) {
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: colore}));
+  m.position.set(x, y, z);
+  padre.add(m);
+  return m;
+}
+
+// prato
+forma(new THREE.CircleGeometry(30, 32), 0x4caf50, 0, 0, 0).rotation.x = -Math.PI/2;
+
+// mostro
+const mostro = new THREE.Group();
+scena.add(mostro);
+const corpo = forma(new THREE.SphereGeometry(0.4, 24, 16), 0x8e44ad, 0, 0, 0, mostro);
+forma(new THREE.SphereGeometry(0.07), 0xffffff, -0.14, 0.1, 0.37, mostro);
+forma(new THREE.SphereGeometry(0.07), 0xffffff, 0.14, 0.1, 0.37, mostro);
+
+let vita, attesa = 0;
+function nuovoMostro() {
+  vita = 3;
+  mostro.visible = true;
+  mostro.scale.setScalar(1);
+  mostro.position.set((Math.random() - 0.5) * 3, 0.9, -4);
+}
+nuovoMostro();
+
+// spada e mano destra
+const spada = new THREE.Group();
+
+// lama a punta, con scanalatura luminosa
+const profilo = new THREE.Shape();
+profilo.moveTo(0.1, -0.03);
+profilo.lineTo(0.72, -0.038);
+profilo.lineTo(0.9, 0);
+profilo.lineTo(0.72, 0.038);
+profilo.lineTo(0.1, 0.03);
+const lama = new THREE.ExtrudeGeometry(profilo, {depth: 0.008, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 1});
+lama.translate(0, 0, -0.004);
+lama.rotateY(Math.PI/2);
+forma(lama, 0xdfe6e9, 0, 0, 0, spada);
+forma(new THREE.BoxGeometry(0.018, 0.01, 0.56), 0x55ddff, 0, 0, -0.41, spada).material.emissive.set(0x1188aa);
+
+// elsa, guardia, pomolo e gemma
+forma(new THREE.CylinderGeometry(0.018, 0.018, 0.19, 12), 0x4a2c1a, 0, 0, 0.015, spada).rotation.x = Math.PI/2;
+forma(new THREE.BoxGeometry(0.04, 0.19, 0.028), 0xf1c40f, 0, 0, -0.09, spada);
+forma(new THREE.SphereGeometry(0.022, 12, 8), 0xf1c40f, 0, 0.1, -0.09, spada);
+forma(new THREE.SphereGeometry(0.022, 12, 8), 0xf1c40f, 0, -0.1, -0.09, spada);
+forma(new THREE.SphereGeometry(0.028, 12, 8), 0xf1c40f, 0, 0, 0.12, spada);
+forma(new THREE.SphereGeometry(0.017, 8, 6), 0xe74c3c, 0.022, 0, -0.09, spada);
+
+// mani con guanto e dita snodate: lato 1 = destra, -1 = sinistra
+function creaMano(lato) {
+  const g = new THREE.Group();
+  const guanto = 0x7a4a2a, bordo = 0x4a2c1a;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  function pezzo(padre, da, a, r, colore) {
+    const verso = a.clone().sub(da);
+    const m = forma(new THREE.CylinderGeometry(r, r, verso.length(), 10), colore, 0, 0, 0, padre);
+    m.position.copy(da).addScaledVector(verso, 0.5);
+    m.quaternion.setFromUnitVectors(V(0, 1, 0), verso.normalize());
+    for (const p of [da, a]) forma(new THREE.SphereGeometry(r, 10, 8), colore, p.x, p.y, p.z, padre);
+  }
+  // ogni dito ha tre falangi, una dentro l'altra
+  const dita = [];
+  for (let i = 0; i < 4; i++) {
+    const nodi = [];
+    let padre = g;
+    for (let j = 0; j < 3; j++) {
+      const lungo = [0.038, 0.031, 0.025][j];
+      const nodo = new THREE.Group();
+      if (j === 0) nodo.position.set(0.03, 0.01, -0.038 + i*0.023);
+      else nodo.position.x = [0.038, 0.031][j-1];
+      padre.add(nodo);
+      pezzo(nodo, V(0, 0, 0), V(lungo, 0, 0), 0.0115 - j*0.0008, guanto);
+      nodi.push(nodo);
+      padre = nodo;
+    }
+    dita.push(nodi);
+  }
+  const pollice = new THREE.Group();
+  // il pollice gira ad arco sopra l'elsa, appena sopra l'indice
+  pollice.position.set(0.025, 0.022, -0.024);
+  g.add(pollice);
+  pezzo(pollice, V(0, 0, 0), V(-0.023, 0.012, -0.028), 0.0135, guanto);
+  const cima = new THREE.Group();
+  cima.position.set(-0.023, 0.012, -0.028);
+  pollice.add(cima);
+  pezzo(cima, V(0, 0, 0), V(-0.024, -0.016, -0.004), 0.012, guanto);
+  // palmo, polso, polsino e braccio, che torna indietro verso di te (+Y)
+  forma(new THREE.SphereGeometry(0.036, 16, 12), guanto, 0.027, 0.004, -0.004, g).scale.set(0.6, 1, 1.4);
+  pezzo(g, V(0.024, 0.02, 0), V(0.026, 0.065, 0.012), 0.027, guanto);
+  pezzo(g, V(0.026, 0.065, 0.012), V(0.031, 0.105, 0.024), 0.034, bordo);
+  pezzo(g, V(0.031, 0.105, 0.024), V(0.055, 0.24, 0.07), 0.031, 0x2c3e8f);
+  g.scale.x = lato;
+  g.userData = {dita, pollice, cima, chiusura: 0, indice: 0};
+  return g;
+}
+
+// 0 = dito aperto, 1 = dito chiuso
+function muoviMano(m, grip, grilletto, dt) {
+  const u = m.userData, passo = Math.min(1, dt*18);
+  u.chiusura += (grip - u.chiusura)*passo;
+  u.indice += (Math.max(grip, grilletto) - u.indice)*passo;
+  u.dita.forEach((nodi, i) => {
+    const c = i === 0 ? u.indice : u.chiusura;
+    nodi[0].rotation.z = -1.65 - c*0.2;
+    nodi[1].rotation.z = nodi[2].rotation.z = -0.08 - c*1.25;
+  });
+  const aperto = 1 - u.chiusura;
+  u.pollice.rotation.z = aperto*0.6;
+  u.cima.rotation.z = aperto*0.3;
+}
+
+const destra = creaMano(1), sinistra = creaMano(-1);
+spada.visible = false;
+const impugnature = [];
+
+const punta = new THREE.Object3D();
+punta.position.z = -0.9;
+spada.add(punta);
+
+for (let i = 0; i < 2; i++) {
+  const mano = renderer.xr.getControllerGrip(i);
+  mano.addEventListener('connected', e => {
+    const destraQui = e.data.handedness === 'right';
+    mano.userData = {input: e.data, mano: destraQui ? destra : sinistra};
+    mano.add(mano.userData.mano);
+    if (destraQui) mano.add(spada);
+  });
+  scena.add(mano);
+  impugnature.push(mano);
+}
+
+// corpo del giocatore: segue la testa, ruotando solo a destra e sinistra
+const corpoGiocatore = new THREE.Group();
+scena.add(corpoGiocatore);
+const busto = new THREE.Group(), gambe = new THREE.Group();
+corpoGiocatore.add(busto, gambe);
+forma(new THREE.CylinderGeometry(0.17, 0.13, 0.46, 16), 0x2c3e8f, 0, -0.48, 0, busto).scale.z = 0.65;
+forma(new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16), 0x4a2c1a, 0, -0.73, 0, busto).scale.z = 0.7;
+forma(new THREE.BoxGeometry(0.06, 0.05, 0.02), 0xf1c40f, 0, -0.73, -0.1, busto);
+for (const x of [-0.08, 0.08]) {
+  forma(new THREE.CylinderGeometry(0.072, 0.055, 1, 12), 0x33343d, x, 0.5, 0, gambe);
+  forma(new THREE.BoxGeometry(0.11, 0.1, 0.22), 0x4a2c1a, x, 0.05, -0.04, gambe);
+}
+const braccia = [1, -1].map(lato => ({
+  lato,
+  mesh: forma(new THREE.CylinderGeometry(0.045, 0.032, 1, 10), 0x2c3e8f, 0, 0, 0)
+}));
+const testa = new THREE.Vector3(), giro = new THREE.Quaternion(), angoli = new THREE.Euler();
+
+function muoviCorpo() {
+  camera.getWorldPosition(testa);
+  camera.getWorldQuaternion(giro);
+  angoli.setFromQuaternion(giro, 'YXZ');
+  corpoGiocatore.rotation.y = angoli.y;
+  // un po' indietro rispetto agli occhi, così non copre la vista
+  corpoGiocatore.position.set(testa.x + Math.sin(angoli.y)*0.12, 0, testa.z + Math.cos(angoli.y)*0.12);
+  busto.position.y = testa.y;
+  gambe.scale.y = Math.max(0.2, testa.y - 0.74);
+  corpoGiocatore.updateMatrixWorld(true);
+  // collega ogni spalla all'avambraccio della mano
+  for (const {lato, mesh} of braccia) {
+    const m = lato === 1 ? destra : sinistra;
+    mesh.visible = !!m.parent;
+    if (!m.parent) continue;
+    m.updateWorldMatrix(true, false);
+    const spalla = busto.localToWorld(new THREE.Vector3(0.19*lato, -0.3, 0));
+    const gomito = m.localToWorld(new THREE.Vector3(0.055, 0.24, 0.07));
+    const verso = spalla.clone().sub(gomito);
+    mesh.scale.y = verso.length();
+    mesh.position.copy(gomito).addScaledVector(verso, 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), verso.normalize());
+  }
+}
+
+const orologio = new THREE.Clock();
+const ora = new THREE.Vector3(), prima = new THREE.Vector3(), meta = new THREE.Vector3();
+let pausaColpo = 0;
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(orologio.getDelta(), 0.05);
+  pausaColpo -= dt;
+
+  for (const imp of impugnature) {
+    const {input, mano} = imp.userData;
+    if (!mano || !input.gamepad) continue;
+    const tasti = input.gamepad.buttons;
+    muoviMano(mano, tasti[1] ? tasti[1].value : 0, tasti[0] ? tasti[0].value : 0, dt);
+  }
+  muoviCorpo();
+  // la spada c'è solo se la mano destra è chiusa
+  spada.visible = destra.userData.chiusura > 0.7;
+
+  if (!mostro.visible) {
+    attesa -= dt;
+    if (attesa <= 0) nuovoMostro();
+  } else {
+    // si avvicina fino a un metro da te
+    camera.getWorldPosition(meta);
+    meta.y = 0.9;
+    const verso = meta.sub(mostro.position);
+    if (verso.length() > 1) mostro.position.addScaledVector(verso.normalize(), dt * 0.5);
+    mostro.lookAt(camera.position.x, 0.9, camera.position.z);
+
+    // colpo: la lama tocca il mostro mentre si muove veloce
+    if (spada.parent && spada.visible) {
+      spada.updateWorldMatrix(true, true);
+      punta.getWorldPosition(ora);
+      const velocita = ora.distanceTo(prima) / dt;
+      prima.copy(ora);
+      const centro = spada.localToWorld(new THREE.Vector3(0, 0, -0.55));
+      const tocca = Math.min(ora.distanceTo(mostro.position), centro.distanceTo(mostro.position)) < 0.45;
+      if (tocca && velocita > 1.5 && pausaColpo <= 0) {
+        vita--;
+        pausaColpo = 0.5;
+        mostro.scale.multiplyScalar(0.8);
+        mostro.position.z -= 0.6;
+        if (vita <= 0) { mostro.visible = false; attesa = 2; }
+      }
+    }
+    corpo.material.color.set(pausaColpo > 0.3 ? 0xff3333 : 0x8e44ad);
+  }
+  renderer.render(scena, camera);
+});
+
+const bottone = document.getElementById('vr');
+bottone.onclick = async () => {
+  try {
+    const sessione = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
+    renderer.xr.setSession(sessione);
+  } catch (e) {
+    bottone.textContent = 'Apri questa pagina sul visore';
+  }
+};
+</script>
+</body>
+</html>
