@@ -249,6 +249,45 @@ function gestisciSpada() {
   vicinoPrima = vicino;
 }
 
+// barra della vita: segue lo sguardo, in alto a sinistra
+scena.add(camera);
+function pannello(w, h, colore, ordine) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({color: colore, depthTest: false, transparent: true}));
+  m.renderOrder = ordine;
+  camera.add(m);
+  return m;
+}
+pannello(0.27, 0.05, 0x111111, 10).position.set(-0.15, 0.17, -0.7);
+const barra = pannello(0.25, 0.032, 0x2ee65a, 11);
+const lampo = pannello(3, 3, 0xff0000, 9);
+lampo.position.set(0, 0, -0.5);
+lampo.material.opacity = 0;
+const SALUTE_MAX = 5;
+let salute = SALUTE_MAX;
+
+function aggiornaBarra() {
+  const q = salute/SALUTE_MAX;
+  barra.scale.x = Math.max(q, 0.001);
+  barra.position.set(-0.15 - 0.125*(1 - q), 0.17, -0.7);
+  barra.material.color.set(q > 0.5 ? 0x2ee65a : q > 0.25 ? 0xf1c40f : 0xe74c3c);
+}
+aggiornaBarra();
+
+function subisciColpo() {
+  salute--;
+  lampo.material.opacity = 0.45;
+  impugnature.forEach(i => i.userData.input?.gamepad?.hapticActuators?.[0]?.pulse(1, 150));
+  mostro.position.z -= 1.2;
+  if (salute <= 0) {
+    // sconfitto: si ricomincia con la vita piena
+    salute = SALUTE_MAX;
+    lampo.material.opacity = 0.9;
+    nuovoMostro();
+  }
+  aggiornaBarra();
+}
+
 const orologio = new THREE.Clock();
 const ora = new THREE.Vector3(), prima = new THREE.Vector3(), meta = new THREE.Vector3();
 let pausaColpo = 0;
@@ -256,6 +295,7 @@ let pausaColpo = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(orologio.getDelta(), 0.05);
   pausaColpo -= dt;
+  lampo.material.opacity = Math.max(0, lampo.material.opacity - dt*1.2);
 
   for (const imp of impugnature) {
     const {input, mano} = imp.userData;
@@ -271,6 +311,7 @@ renderer.setAnimationLoop(() => {
     if (attesa <= 0) nuovoMostro();
   } else {
     // lo slime avanza a balzi e si schiaccia quando atterra
+    const atterrato = salto + dt/1.1 >= 1;
     salto = (salto + dt/1.1) % 1;
     const inAria = salto > 0.3;
     const t = inAria ? (salto - 0.3)/0.7 : 0;
@@ -278,12 +319,15 @@ renderer.setAnimationLoop(() => {
     camera.getWorldPosition(meta);
     meta.y = mostro.position.y;
     const verso = meta.sub(mostro.position);
-    if (inAria && verso.length() > 1) mostro.position.addScaledVector(verso.normalize(), dt*0.9);
+    if (inAria && verso.length() > 0.65) mostro.position.addScaledVector(verso.normalize(), dt*0.9);
     const schiaccio = inAria ? 1 + altezza*0.2 : 1 - Math.sin(salto/0.3*Math.PI)*0.35;
     const largo = 1/Math.sqrt(schiaccio);
     corpo.scale.set(largo, schiaccio*0.8, largo);
     mostro.position.y = 0.32*schiaccio*mostro.scale.y + altezza*0.6;
     mostro.lookAt(camera.position.x, mostro.position.y, camera.position.z);
+
+    // se atterra vicino a te, ti fa danno
+    if (atterrato && Math.hypot(mostro.position.x - camera.position.x, mostro.position.z - camera.position.z) < 0.8) subisciColpo();
 
     // colpo: la lama tocca il mostro mentre si muove veloce
     if (inMano) {
