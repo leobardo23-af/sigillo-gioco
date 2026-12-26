@@ -24,6 +24,11 @@ document.body.appendChild(renderer.domElement);
 
 scena.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.1));
 
+// il "giocatore" contiene testa e mani: muovendolo ci si sposta
+const giocatore = new THREE.Group();
+giocatore.add(camera);
+scena.add(giocatore);
+
 function forma(geo, colore, x, y, z, padre = scena) {
   const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: colore}));
   m.position.set(x, y, z);
@@ -46,7 +51,7 @@ function nuovoMostro() {
   vita = 3;
   mostro.visible = true;
   mostro.scale.setScalar(1);
-  mostro.position.set((Math.random() - 0.5) * 3, 0.9, -4);
+  mostro.position.set(giocatore.position.x + (Math.random() - 0.5) * 3, 0.9, giocatore.position.z - 4);
 }
 nuovoMostro();
 
@@ -150,7 +155,7 @@ for (let i = 0; i < 2; i++) {
     mano.userData = {input: e.data, mano: destraQui ? destra : sinistra};
     mano.add(mano.userData.mano);
   });
-  scena.add(mano);
+  giocatore.add(mano);
   impugnature.push(mano);
 }
 
@@ -250,7 +255,6 @@ function gestisciSpada() {
 }
 
 // barra della vita: segue lo sguardo, in alto a sinistra
-scena.add(camera);
 function pannello(w, h, colore, ordine) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
     new THREE.MeshBasicMaterial({color: colore, depthTest: false, transparent: true}));
@@ -274,11 +278,17 @@ function aggiornaBarra() {
 }
 aggiornaBarra();
 
+// spinge lo slime lontano da te, in qualunque direzione tu sia girato
+function respingi(quanto) {
+  const via = mostro.position.clone().sub(testa).setY(0).normalize();
+  mostro.position.addScaledVector(via, quanto);
+}
+
 function subisciColpo() {
   salute--;
   lampo.material.opacity = 0.45;
   impugnature.forEach(i => i.userData.input?.gamepad?.hapticActuators?.[0]?.pulse(1, 150));
-  mostro.position.z -= 1.2;
+  respingi(1.2);
   if (salute <= 0) {
     // sconfitto: si ricomincia con la vita piena
     salute = SALUTE_MAX;
@@ -286,6 +296,51 @@ function subisciColpo() {
     nuovoMostro();
   }
   aggiornaBarra();
+}
+
+// alberi e rocce, per orientarti mentre cammini
+for (let i = 0; i < 40; i++) {
+  const ang = i*2.4, r = 5 + (i % 13)*1.6;
+  const x = Math.cos(ang)*r, z = Math.sin(ang)*r;
+  if (i % 4 === 0) {
+    forma(new THREE.DodecahedronGeometry(0.4), 0x888c94, x, 0.2, z);
+  } else {
+    forma(new THREE.CylinderGeometry(0.12, 0.18, 1.2, 8), 0x6b4226, x, 0.6, z);
+    forma(new THREE.ConeGeometry(0.8, 2, 8), 0x1f6b35, x, 2.1, z);
+  }
+}
+
+// levetta sinistra: cammina dove guardi; levetta destra: gira a scatti
+let giratoPrima = false;
+function muoviGiocatore(dt) {
+  camera.getWorldPosition(testa);
+  camera.getWorldQuaternion(giro);
+  angoli.setFromQuaternion(giro, 'YXZ');
+  for (const imp of impugnature) {
+    const input = imp.userData.input;
+    if (!input?.gamepad) continue;
+    const x = input.gamepad.axes[2] || 0, y = input.gamepad.axes[3] || 0;
+    if (input.handedness === 'left' && Math.hypot(x, y) > 0.15) {
+      const passo = new THREE.Vector3(x, 0, y).clampLength(0, 1)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), angoli.y);
+      giocatore.position.addScaledVector(passo, dt*1.8);
+      // non si esce dal prato
+      giocatore.position.clampLength(0, 25);
+    }
+    if (input.handedness === 'right') {
+      if (Math.abs(x) > 0.7 && !giratoPrima) {
+        const a = -Math.sign(x)*Math.PI/6, asse = new THREE.Vector3(0, 1, 0);
+        // ruota attorno alla tua testa, non attorno al centro della stanza
+        const scarto = giocatore.position.clone().sub(testa).setY(0).applyAxisAngle(asse, a);
+        giocatore.position.set(testa.x + scarto.x, 0, testa.z + scarto.z);
+        giocatore.rotation.y += a;
+        pausaColpo = 0.2;
+        giratoPrima = true;
+      }
+      if (Math.abs(x) < 0.3) giratoPrima = false;
+    }
+  }
+  giocatore.updateMatrixWorld(true);
 }
 
 const orologio = new THREE.Clock();
@@ -303,6 +358,7 @@ renderer.setAnimationLoop(() => {
     const tasti = input.gamepad.buttons;
     muoviMano(mano, tasti[1] ? tasti[1].value : 0, tasti[0] ? tasti[0].value : 0, dt);
   }
+  muoviGiocatore(dt);
   muoviCorpo();
   gestisciSpada();
 
@@ -324,24 +380,25 @@ renderer.setAnimationLoop(() => {
     const largo = 1/Math.sqrt(schiaccio);
     corpo.scale.set(largo, schiaccio*0.8, largo);
     mostro.position.y = 0.32*schiaccio*mostro.scale.y + altezza*0.6;
-    mostro.lookAt(camera.position.x, mostro.position.y, camera.position.z);
+    mostro.lookAt(testa.x, mostro.position.y, testa.z);
 
     // se atterra vicino a te, ti fa danno
-    if (atterrato && Math.hypot(mostro.position.x - camera.position.x, mostro.position.z - camera.position.z) < 0.8) subisciColpo();
+    if (atterrato && Math.hypot(mostro.position.x - testa.x, mostro.position.z - testa.z) < 0.8) subisciColpo();
 
     // colpo: la lama tocca il mostro mentre si muove veloce
     if (inMano) {
       spada.updateWorldMatrix(true, true);
       punta.getWorldPosition(ora);
-      const velocita = ora.distanceTo(prima) / dt;
-      prima.copy(ora);
+      const relativa = ora.clone().sub(giocatore.position);
+      const velocita = relativa.distanceTo(prima) / dt;
+      prima.copy(relativa);
       const centro = spada.localToWorld(new THREE.Vector3(0, 0, -0.55));
       const tocca = Math.min(ora.distanceTo(mostro.position), centro.distanceTo(mostro.position)) < 0.45;
       if (tocca && velocita > 1.5 && pausaColpo <= 0) {
         vita--;
         pausaColpo = 0.5;
         mostro.scale.multiplyScalar(0.8);
-        mostro.position.z -= 0.6;
+        respingi(0.6);
         if (vita <= 0) { mostro.visible = false; attesa = 2; }
       }
     }
