@@ -116,7 +116,6 @@ function creaMano(lato) {
   forma(new THREE.SphereGeometry(0.036, 16, 12), guanto, 0.027, 0.004, -0.004, g).scale.set(0.6, 1, 1.4);
   pezzo(g, V(0.024, 0.02, 0), V(0.026, 0.065, 0.012), 0.027, guanto);
   pezzo(g, V(0.026, 0.065, 0.012), V(0.031, 0.105, 0.024), 0.034, bordo);
-  pezzo(g, V(0.031, 0.105, 0.024), V(0.055, 0.24, 0.07), 0.031, 0x2c3e8f);
   g.scale.x = lato;
   g.userData = {dita, pollice, cima, chiusura: 0, indice: 0};
   return g;
@@ -169,7 +168,9 @@ for (const x of [-0.08, 0.08]) {
 }
 const braccia = [1, -1].map(lato => ({
   lato,
-  mesh: forma(new THREE.CylinderGeometry(0.045, 0.032, 1, 10), 0x2c3e8f, 0, 0, 0)
+  sopra: forma(new THREE.CylinderGeometry(0.042, 0.052, 1, 12), 0x2c3e8f, 0, 0, 0),
+  sotto: forma(new THREE.CylinderGeometry(0.033, 0.042, 1, 12), 0x2c3e8f, 0, 0, 0),
+  gomito: forma(new THREE.SphereGeometry(0.043, 12, 10), 0x2c3e8f, 0, 0, 0)
 }));
 const testa = new THREE.Vector3(), giro = new THREE.Quaternion(), angoli = new THREE.Euler();
 
@@ -183,19 +184,34 @@ function muoviCorpo() {
   busto.position.y = testa.y;
   gambe.scale.y = Math.max(0.2, testa.y - 0.74);
   corpoGiocatore.updateMatrixWorld(true);
-  // collega ogni spalla all'avambraccio della mano
-  for (const {lato, mesh} of braccia) {
+  // braccio in due parti: il gomito si piega in basso, in fuori e un po' indietro
+  const alto = 0.29, basso = 0.26;
+  for (const {lato, sopra, sotto, gomito} of braccia) {
     const m = lato === 1 ? destra : sinistra;
-    mesh.visible = !!m.parent;
+    sopra.visible = sotto.visible = gomito.visible = !!m.parent;
     if (!m.parent) continue;
     m.updateWorldMatrix(true, false);
     const spalla = busto.localToWorld(new THREE.Vector3(0.19*lato, -0.3, 0));
-    const gomito = m.localToWorld(new THREE.Vector3(0.055, 0.24, 0.07));
-    const verso = spalla.clone().sub(gomito);
-    mesh.scale.y = verso.length();
-    mesh.position.copy(gomito).addScaledVector(verso, 0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), verso.normalize());
+    const polso = m.localToWorld(new THREE.Vector3(0.031, 0.105, 0.024));
+    const dir = polso.clone().sub(spalla);
+    const dist = Math.min(Math.max(dir.length(), 0.08), alto + basso - 0.001);
+    dir.normalize();
+    const lungo = (alto*alto - basso*basso + dist*dist)/(2*dist);
+    const fuori = Math.sqrt(Math.max(0, alto*alto - lungo*lungo));
+    const piega = new THREE.Vector3(0.6*lato, -1, 0.5).applyQuaternion(corpoGiocatore.quaternion);
+    piega.addScaledVector(dir, -piega.dot(dir)).normalize();
+    gomito.position.copy(spalla).addScaledVector(dir, lungo).addScaledVector(piega, fuori);
+    tendi(sopra, spalla, gomito.position);
+    tendi(sotto, gomito.position, polso);
   }
+}
+
+// allunga un cilindro da un punto a un altro
+function tendi(mesh, da, a) {
+  const verso = a.clone().sub(da);
+  mesh.scale.y = verso.length();
+  mesh.position.copy(da).addScaledVector(verso, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), verso.normalize());
 }
 
 // fodero sul fianco sinistro, con la spada dentro
