@@ -37,11 +37,11 @@ forma(new THREE.CircleGeometry(30, 32), 0x4caf50, 0, 0, 0).rotation.x = -Math.PI
 // mostro
 const mostro = new THREE.Group();
 scena.add(mostro);
-const corpo = forma(new THREE.SphereGeometry(0.4, 24, 16), 0x8e44ad, 0, 0, 0, mostro);
+const corpo = forma(new THREE.SphereGeometry(0.4, 24, 16), 0x2ecc71, 0, 0, 0, mostro);
 forma(new THREE.SphereGeometry(0.07), 0xffffff, -0.14, 0.1, 0.37, mostro);
 forma(new THREE.SphereGeometry(0.07), 0xffffff, 0.14, 0.1, 0.37, mostro);
 
-let vita, attesa = 0;
+let vita, attesa = 0, salto = 0;
 function nuovoMostro() {
   vita = 3;
   mostro.visible = true;
@@ -138,7 +138,6 @@ function muoviMano(m, grip, grilletto, dt) {
 }
 
 const destra = creaMano(1), sinistra = creaMano(-1);
-spada.visible = false;
 const impugnature = [];
 
 const punta = new THREE.Object3D();
@@ -151,7 +150,6 @@ for (let i = 0; i < 2; i++) {
     const destraQui = e.data.handedness === 'right';
     mano.userData = {input: e.data, mano: destraQui ? destra : sinistra};
     mano.add(mano.userData.mano);
-    if (destraQui) mano.add(spada);
   });
   scena.add(mano);
   impugnature.push(mano);
@@ -200,6 +198,41 @@ function muoviCorpo() {
   }
 }
 
+// fodero sul fianco sinistro, con la spada dentro
+const fodero = new THREE.Group();
+fodero.position.set(-0.22, -0.68, -0.1);
+fodero.rotation.x = -2.07;
+busto.add(fodero);
+forma(new THREE.BoxGeometry(0.032, 0.1, 0.83), 0x3b2314, 0, 0, -0.515, fodero);
+forma(new THREE.BoxGeometry(0.04, 0.11, 0.035), 0xf1c40f, 0, 0, -0.12, fodero);
+fodero.add(spada);
+let inMano = false, chiusaPrima = false, vicinoPrima = false;
+
+function gestisciSpada() {
+  const imp = impugnature.find(i => i.userData.mano === destra);
+  if (!imp) return;
+  const chiusa = destra.userData.chiusura > 0.6;
+  imp.updateWorldMatrix(true, false);
+  fodero.updateWorldMatrix(true, false);
+  const vicino = imp.getWorldPosition(new THREE.Vector3())
+    .distanceTo(fodero.getWorldPosition(new THREE.Vector3())) < 0.28;
+  const vibra = (forza) => imp.userData.input.gamepad?.hapticActuators?.[0]?.pulse(forza, 60);
+  if (!inMano) {
+    if (vicino && !vicinoPrima) vibra(0.3);
+    if (vicino && chiusa && !chiusaPrima) {
+      inMano = true;
+      imp.add(spada);
+      pausaColpo = 0.3;
+      vibra(0.8);
+    }
+  } else if (!chiusa) {
+    inMano = false;
+    fodero.add(spada);
+  }
+  chiusaPrima = chiusa;
+  vicinoPrima = vicino;
+}
+
 const orologio = new THREE.Clock();
 const ora = new THREE.Vector3(), prima = new THREE.Vector3(), meta = new THREE.Vector3();
 let pausaColpo = 0;
@@ -215,22 +248,29 @@ renderer.setAnimationLoop(() => {
     muoviMano(mano, tasti[1] ? tasti[1].value : 0, tasti[0] ? tasti[0].value : 0, dt);
   }
   muoviCorpo();
-  // la spada c'è solo se la mano destra è chiusa
-  spada.visible = destra.userData.chiusura > 0.7;
+  gestisciSpada();
 
   if (!mostro.visible) {
     attesa -= dt;
     if (attesa <= 0) nuovoMostro();
   } else {
-    // si avvicina fino a un metro da te
+    // lo slime avanza a balzi e si schiaccia quando atterra
+    salto = (salto + dt/1.1) % 1;
+    const inAria = salto > 0.3;
+    const t = inAria ? (salto - 0.3)/0.7 : 0;
+    const altezza = Math.sin(t*Math.PI);
     camera.getWorldPosition(meta);
-    meta.y = 0.9;
+    meta.y = mostro.position.y;
     const verso = meta.sub(mostro.position);
-    if (verso.length() > 1) mostro.position.addScaledVector(verso.normalize(), dt * 0.5);
-    mostro.lookAt(camera.position.x, 0.9, camera.position.z);
+    if (inAria && verso.length() > 1) mostro.position.addScaledVector(verso.normalize(), dt*0.9);
+    const schiaccio = inAria ? 1 + altezza*0.2 : 1 - Math.sin(salto/0.3*Math.PI)*0.35;
+    const largo = 1/Math.sqrt(schiaccio);
+    corpo.scale.set(largo, schiaccio*0.8, largo);
+    mostro.position.y = 0.32*schiaccio*mostro.scale.y + altezza*0.6;
+    mostro.lookAt(camera.position.x, mostro.position.y, camera.position.z);
 
     // colpo: la lama tocca il mostro mentre si muove veloce
-    if (spada.parent && spada.visible) {
+    if (inMano) {
       spada.updateWorldMatrix(true, true);
       punta.getWorldPosition(ora);
       const velocita = ora.distanceTo(prima) / dt;
@@ -245,7 +285,7 @@ renderer.setAnimationLoop(() => {
         if (vita <= 0) { mostro.visible = false; attesa = 2; }
       }
     }
-    corpo.material.color.set(pausaColpo > 0.3 ? 0xff3333 : 0x8e44ad);
+    corpo.material.color.set(pausaColpo > 0.3 ? 0xff3333 : 0x2ecc71);
   }
   renderer.render(scena, camera);
 });
